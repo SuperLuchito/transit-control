@@ -69,6 +69,7 @@ type ShowcaseJump = {
   second: number;
   vehicleId?: string;
   focus?: Coordinate;
+  extent?: Coordinate[];
 };
 
 function showcaseJumps(bundle: SimBundle): ShowcaseJump[] {
@@ -90,14 +91,16 @@ function showcaseJumps(bundle: SimBundle): ShowcaseJump[] {
     jumps.push({ id: "gps", label: "Сбой GPS", second: Math.max(0, gps.mx[index] - 8),
       vehicleId: gps.vehicle_id, focus: gps.packets[index].observation.position });
   }
-  const detour = bundle.buses
-    .flatMap((bus) => bus.math.deviations.map((event) => ({ bus, event })))
-    .sort((a, b) => b.event.max_distance_m - a.event.max_distance_m)[0];
+  const detours = bundle.buses.flatMap((bus) => bus.math.deviations.map((event) => ({ bus, event })));
+  const detour = detours.find(({ bus }) => bus.vehicle_id === "bus-49") ??
+    detours.sort((a, b) => b.event.max_distance_m - a.event.max_distance_m)[0];
   if (detour) {
     const { bus, event } = detour;
-    const second = (event.start_s + event.end_s) / 2;
+    const second = Math.min((event.peak?.at_s ?? (event.start_s + event.end_s) / 2), event.end_s - 0.01);
     jumps.push({ id: "detour", label: "Объезд маршрута", second: second + PRESENTATION_BUFFER_S,
-      vehicleId: bus.vehicle_id, focus: bus.packets.find((_, i) => bus.mx[i] >= second)?.observation.position });
+      vehicleId: bus.vehicle_id,
+      focus: event.peak?.position ?? bus.packets.find((_, i) => bus.mx[i] >= second)?.observation.position,
+      extent: event.peak && [event.peak.position, event.peak.plan_position] });
   }
   return jumps;
 }
@@ -508,6 +511,10 @@ function Shell({ children }: { children: ReactNode }) {
               <i />
               Сход
             </span>
+            <span>
+              <i />
+              Расстояние до плана
+            </span>
           </div>
         </MapPanel>
       </main>
@@ -583,8 +590,14 @@ function Shell({ children }: { children: ReactNode }) {
                       className="sim-jump-chip"
                       onClick={() => {
                         if (jump.vehicleId) setSelected(jump.vehicleId);
-                        if (jump.focus) setFocus({ position: jump.focus });
-                        setTransport({ seconds: jump.second, playing: true });
+                        if (jump.focus) setFocus({ position: jump.focus, extent: jump.extent });
+                        if (jump.id === "detour") {
+                          setRouteFilter("");
+                          setShowGps(true);
+                          setShowPlan(true);
+                          if (cameraMode === "3F") switchCamera("3D");
+                        }
+                        setTransport({ seconds: jump.second, playing: jump.id !== "detour" });
                       }}
                     >
                       {jump.label}

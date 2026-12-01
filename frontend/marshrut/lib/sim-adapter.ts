@@ -5,7 +5,7 @@ export const SIM_FLAG_DELAYED = 1;
 export const SIM_FLAG_REPEAT = 2;
 export const SIM_FLAG_OUTLIER = 4;
 export const MAX_INTERP_GAP_S = 15;
-export const PRESENTATION_BUFFER_S = 15;
+export const PRESENTATION_BUFFER_S = 20;
 
 export type SimBusPose = {
   lon: number;
@@ -153,7 +153,7 @@ export function upperBound(values: ArrayLike<number>, target: number): number {
 }
 
 const chronoCache = new WeakMap<SimBusTrip, { times: number[]; indices: number[] }>();
-export function sampleBracket(bus: SimBusTrip, second: number, availableAt: number) {
+export function sampleBracket(bus: SimBusTrip, second: number, availableAt: number, usableOnly = false) {
   let index = chronoCache.get(bus);
   if (!index) {
     const indices = bus.mx.map((_, i) => i)
@@ -162,14 +162,20 @@ export function sampleBracket(bus: SimBusTrip, second: number, availableAt: numb
     index = { indices, times: indices.map((i) => bus.mx[i]) };
     chronoCache.set(bus, index);
   }
-  let position = upperBound(index.times, second) - 1;
-  while (position >= 0 && bus.rx[index.indices[position]] > availableAt) position--;
+  const after = upperBound(index.times, second);
+  let position = after - 1;
+  const available = (i: number) => bus.rx[i] <= availableAt && !(usableOnly && (bus.flg[i] & SIM_FLAG_OUTLIER));
+  while (position >= 0 && !available(index.indices[position])) position--;
   if (position < 0) return null;
   const left = index.indices[position];
-  const next = index.indices[position + 1];
-  const right = next !== undefined && bus.rx[next] <= availableAt &&
-    bus.mx[next] > bus.mx[left] && bus.mx[next] - bus.mx[left] <= MAX_INTERP_GAP_S ? next : null;
-  return { left, right };
+  const nextPosition = usableOnly ? after : position + 1;
+  for (let i = nextPosition; i < index.indices.length; i++) {
+    const next = index.indices[i];
+    if (bus.mx[next] - bus.mx[left] > MAX_INTERP_GAP_S) break;
+    if (bus.mx[next] > bus.mx[left] && available(next)) return { left, right: next };
+    if (!usableOnly) break;
+  }
+  return { left, right: null };
 }
 
 export function sampleSimBusPose(bus: SimBusTrip, second: number, smooth = true, availableAt = second): SimBusPose | null {
@@ -204,7 +210,8 @@ export function simBusToReport(bus: SimBusTrip, cursor: number): Report {
     .map((event) => ({
       kind: "deviation",
       from: iso(event.start_s), to: iso(event.end_s), distance: event.max_distance_m,
-      position: event.track[Math.floor(event.track.length / 2)], track: event.track,
+      position: event.peak?.position ?? event.track[Math.floor(event.track.length / 2)], track: event.track,
+      routePartId: event.route_part_id, durationS: event.duration_s,
     }));
 
   let delay: Detected | undefined;
@@ -279,6 +286,18 @@ export function currentDeparture(bus: SimBusTrip, cursor: number, availableAt = 
   const latest = outside[0];
   return latest && outside.length >= 2 && latest.second - last!.second >= 10
     ? outside.reverse() : [];
+}
+
+export function currentRouteDistance(bus: SimBusTrip, cursor: number, availableAt = cursor) {
+  const rows = currentDeparture(bus, cursor, availableAt);
+  const fix = rows.at(-1);
+  if (!fix?.observationId) return null;
+  return {
+    start: rows[0],
+    fix,
+    meters: bus.math.outside[fix.observationId],
+    plan: bus.math.outside_plan?.[fix.observationId],
+  };
 }
 
 export function tripPosition(bus: SimBusTrip | undefined, cursor: number): Coordinate | undefined {

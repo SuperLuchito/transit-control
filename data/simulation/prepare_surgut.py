@@ -4,6 +4,7 @@ import argparse
 import json
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
+from itertools import pairwise
 from math import hypot
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from backend.simulation.geometry import STOP_SNAP_M, Path as SimPath, project, r
 
 TZ_PLUS_5 = timezone(timedelta(hours=5))
 ATTRIBUTION = "© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)"
-CART_REVISION = "surgut-demo-osm-20261128-2"
+CART_REVISION = "surgut-demo-osm-20261128-3"
 PLAN_REVISION = "surgut-demo-schedule-2"
 SURGUT_DEMO_CAMERA = [73.4005, 61.2523]
 
@@ -49,13 +50,6 @@ BYPASS_GAZPROM_EDGES = [
     (51334020, 8305452131, 1138834926),
     (51334020, 1138834926, 660546045),
 ]
-
-# Detour on Route 10 leg 10 (Музейный центр -> ДК Строитель, 658397321 -> 1546703649, >660 m off plan)
-DETOUR_LEG10_EDGES = [
-    (169308561, 658397321, 1669624539),
-    (259160552, 1669624539, 1563366156),
-]
-
 
 def _load_osm(pbf_path: Path):
     import osmium as osm
@@ -286,7 +280,7 @@ def build_surgut_demo(pbf_path: Path) -> tuple[dict, dict]:
     rules = _turn_rules(restrictions)
     adj = _build_split_graph(ways)
 
-    # 1. Route 10 (18579777): split at 658397321 (detour start), 356621194 (DK Stroitel bypass start), 660546045 (University bypass end)
+    # 1. Route 10 (18579777): preserve the published road boundaries, including the Gazprom bypass joins.
     r10_raw = _walk_rel10_edges(ways, rel10_members)
     r10_edges: list[tuple[int, int, int]] = []
     for edge in r10_raw:
@@ -346,18 +340,20 @@ def build_surgut_demo(pbf_path: Path) -> tuple[dict, dict]:
         {"stop_id": "surgut-demo:end-32mkr", "name": "ул. 30 лет Победы / Быстринская (финиш)", "position": nodes[302919418][0]},
     ]
 
-    # Route 10 detour leg 10 (658397321 -> 1546703649 via Пролетарский/Университетская/Сибирская)
-    # Ensure it actually goes via Пролетарский/Университетская (>200m off plan) — let's pick via 2401173413:
-    detour10_edges = (
-        _bfs(adj, 658397321, 2401173413, rules=rules)
-        + _bfs(adj, 2401173413, 356621194, rules=rules)
-        + [(154653642, 356621194, 1546703649)]
-    )
+    # Follow Юности and Сибирская, then return from проезд Дружбы at ДК Строитель.
+    detour_waypoints = (658397318, 3836975190, 3803298182, 780931933, 1546703649)
+    detour_incoming = next(edge for edge in r10_edges if edge[2] == detour_waypoints[0])
+    detour_outgoing = next(edge for edge in r10_edges if edge[1] == detour_waypoints[-1])
+    detour10_edges = [detour_incoming]
+    for start, end in pairwise(detour_waypoints):
+        detour10_edges.extend(_bfs(adj, start, end, rules=rules, incoming=detour10_edges[-1]))
+    _check_turns([*detour10_edges, detour_outgoing], rules)
+    detour10_edges = detour10_edges[1:]
     # Route 2 detour near WEB camera (773698877 -> 654043012 via Дружбы / Студенческая, avoiding main seg_cam2 interior)
     druzhby_node = ways[62629509][0][0]
     detour2_edges = _bfs(adj, 773698877, druzhby_node, rules=rules) + _bfs(adj, druzhby_node, 654043012, rules=rules)
 
-    for itinerary in (r10_edges, r2_edges, BYPASS_GAZPROM_EDGES, detour10_edges, detour2_edges):
+    for itinerary in (r10_edges, r2_edges, BYPASS_GAZPROM_EDGES, detour2_edges):
         _check_turns(itinerary, rules)
 
     all_edges = {}

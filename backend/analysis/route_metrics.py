@@ -3,7 +3,8 @@
 from itertools import pairwise
 
 from pyproj import Transformer
-from shapely import LineString, Point, distance, line_locate_point
+from pyproj.enums import TransformDirection
+from shapely import LineString, Point, distance, line_interpolate_point, line_locate_point
 
 
 def measure_route(
@@ -22,6 +23,19 @@ def measure_route_positions(
         _measure_projected(line, Point(projection.transform(*position, errcheck=True)))
         for position in positions
     ]
+
+
+def nearest_route_positions(coordinates: list, positions: list) -> list[list[float]]:
+    """Project the same metric points used to measure the distance back to WGS84."""
+    if not positions:
+        return []
+    line, projection = _project_route(coordinates)
+    east, north = projection.transform(*zip(*positions), errcheck=True)
+    anchors = [line_interpolate_point(line, line_locate_point(line, Point(x, y)))
+               if line.length else line.interpolate(0) for x, y in zip(east, north)]
+    lon, lat = projection.transform([point.x for point in anchors], [point.y for point in anchors],
+                                    direction=TransformDirection.INVERSE, errcheck=True)
+    return [[x, y] for x, y in zip(lon, lat)]
 
 
 def locate_route_parts(plan: dict, positions: list) -> list[str]:

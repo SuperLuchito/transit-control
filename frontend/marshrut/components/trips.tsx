@@ -414,13 +414,19 @@ export function Trips() {
                 <small>
                   {displayTime(chosen.from)}–{displayTime(chosen.to)} ·{" "}
                   {(
-                    (Date.parse(chosen.to) - Date.parse(chosen.from)) /
-                    1000
+                    chosen.durationS ?? (Date.parse(chosen.to) - Date.parse(chosen.from)) / 1000
                   ).toFixed(0)}{" "}
                   с
                 </small>
+                {chosen.routePartId && (
+                  <small>
+                    Участок плана {chosen.routePartId.startsWith("shape-segment:")
+                      ? "№ " + (Number(chosen.routePartId.split(":")[1]) + 1)
+                      : chosen.routePartId}
+                  </small>
+                )}
               </span>
-              <b>Отклонение {Math.round(chosen.distance)} м</b>
+              <b>Максимум {Math.round(chosen.distance)} м</b>
             </div>
           )}
           <div className="trip-actions">

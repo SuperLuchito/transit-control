@@ -10,6 +10,7 @@ import {
   List,
   MapPin,
   Play,
+  Route,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -36,6 +37,7 @@ const panels = {
   simulator: { label: "Симулятор", icon: SlidersHorizontal, size: "settings" },
   playback: { label: "Воспроизведение", icon: Play, size: "wide" },
   stops: { label: "Остановки", icon: MapPin, size: "standard" },
+  "plan-fact": { label: "План-факт", icon: Route, size: "analytics" },
   report: { label: "Отчёт о рейсе", icon: FileText, size: "report" },
   summary: {
     label: "Сводка рейса",

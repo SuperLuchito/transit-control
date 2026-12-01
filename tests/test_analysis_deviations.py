@@ -119,6 +119,20 @@ class RouteDeviationTest(unittest.TestCase):
                 observations.extend((fix, fix | {"observation_id": "same-time"}))
                 self.assertEqual(detect_route_deviations(request)["events"], [])
 
+    def test_short_uncertainty_at_corridor_edges_preserves_observed_exit_and_return(self):
+        result = detect_route_deviations(trip(
+            (0, 120), (5, 149), (10, 177), (20, 181),
+            (25, 151), (30, 120), (35, 110),
+        ))
+        event, = result["events"]
+        self.assertEqual((event["start_at"], event["end_at"]), (at(10), at(30)))
+        self.assertEqual(event["evidence_ids"], ["gps-10", "gps-20", "gps-30", "gps-35"])
+        self.assertEqual(set(result["diagnostics"]["uncertain_points"]), {"gps-5", "gps-25"})
+        self.assertEqual(detect_route_deviations(trip(
+            (0, 120), (10, 149), (20, 151), (30, 177),
+            (40, 181), (50, 120), (55, 110),
+        ))["events"], [])
+
     def test_biased_or_inaccurate_tracks_retain_independent_diagnostics(self):
         cases = [
             (trip((0, 0), (10, 400), (20, 400), (30, 0), (40, 0)), "implausible_transition"),

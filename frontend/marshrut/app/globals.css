@@ -453,6 +453,7 @@ select {
 }
 .legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
@@ -475,6 +476,10 @@ select {
 }
 .legend span:nth-child(3) i {
   background: var(--red);
+}
+.legend span:nth-child(4) i {
+  background: repeating-linear-gradient(90deg, #ffe05a 0 5px, #172033 5px 8px);
+  box-shadow: 0 0 0 1px #172033;
 }
 .fleet h1,
 .fleet-meta,
@@ -1353,6 +1358,9 @@ td .pill {
 .map-panel-settings {
   --panel-width: 368px;
 }
+.map-panel-analytics {
+  --panel-width: 410px;
+}
 .map-panel-report {
   --panel-width: min(688px, 48vw);
 }
@@ -1507,6 +1515,9 @@ td .pill {
   }
 }
 @media (max-width: 580px) {
+  .monitoring .panel-rail {
+    gap: clamp(3px, calc((100vw - 328px) / 6), var(--pane-step-gap));
+  }
   :root {
     --header-height: 93px;
   }

@@ -206,7 +206,7 @@ class SurgutCartographyLayerTest(unittest.TestCase):
         base = self.demo["cartography"]
         self.assertEqual(self.carto["city_id"], "surgut")
         self.assertEqual(self.carto["city_id"], base["city_id"])
-        self.assertEqual(self.carto["revision"], "surgut-demo-osm-20261128-2")
+        self.assertEqual(self.carto["revision"], "surgut-demo-osm-20261128-3")
         self.assertEqual(self.carto["revision"], base["revision"])
         self.assertEqual(self.carto["source"], base["source"])
         returned = json.loads((ROOT / "data/simulation/surgut-return-template.json").read_text())

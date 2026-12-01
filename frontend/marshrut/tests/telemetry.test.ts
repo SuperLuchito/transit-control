@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   exportTelemetry,
+  nearestPointOnRoute,
   parseTelemetry,
   trackSegments,
 } from "../lib/telemetry.ts";
@@ -15,6 +16,13 @@ const data = [0, 10, 40, 50].map((second) => ({
   course: 90,
 }));
 const { fleet } = parseTelemetry(JSON.stringify(data), "track.json");
+test("отрезок расстояния заканчивается в ближайшей точке планового маршрута", () => {
+  const nearest = nearestPointOnRoute([73.401, 61.251], [[73.4, 61.25], [73.402, 61.25]]);
+  assert.deepEqual(nearest?.position, [73.401, 61.25]);
+  assert.ok(Math.abs(nearest!.distance - 111.195) < 0.001);
+  assert.equal(nearestPointOnRoute([73.401, 61.251], []), undefined);
+});
+
 test("линия GPS прерывается на разрыве больше 15 секунд", () => {
   assert.equal(trackSegments(fleet.V01).length, 2);
 });

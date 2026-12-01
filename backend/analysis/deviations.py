@@ -11,7 +11,7 @@ from backend.analysis.gps_quality import _instant, prepare_observations
 from backend.analysis.route_metrics import locate_route_parts
 from contracts.fixtures import JsonObject
 
-METHOD_REVISION = "route-deviations-1"
+METHOD_REVISION = "route-deviations-2"
 
 
 @dataclass
@@ -70,19 +70,37 @@ def detect_route_deviations(
     uncertain_points = {}
     candidate = None
     inside_seen = False
+    last_clear = None
+    crossing_uncertain_band = False
+    max_band_seconds = prepared["settings"]["gap_after_s"]
 
     for point, accuracy, fix_ids in observed_fixes(prepared, nominal_sim_accuracy=nominal_sim_accuracy):
         instant = point["model_at"]
+        now = _instant(instant)
         state = _corridor_state(
             point["distance_to_route_m"], accuracy,
             exit_distance_m, return_distance_m,
         )
 
-        if instant in unknown_ends:
+        overlapping = state == "accuracy_overlaps_corridor"
+        too_long = (crossing_uncertain_band or overlapping) and last_clear is not None and (
+            now - last_clear
+        ).total_seconds() > max_band_seconds
+        if instant in unknown_ends or too_long:
             if candidate is not None:
-                candidates.append(candidate.diagnostic(unknown_ends[instant]))
+                candidates.append(candidate.diagnostic(unknown_ends.get(instant, "accuracy_overlaps_corridor")))
             candidate = None
             inside_seen = False
+            last_clear = None
+
+        crossing_uncertain_band = overlapping
+        if overlapping:
+            uncertain_points.update((fix_id, state) for fix_id in fix_ids)
+            if candidate is not None:
+                candidate.returning.clear()
+            continue
+        if state in {"inside", "outside"}:
+            last_clear = now
 
         if state == "outside":
             if candidate is None:
@@ -90,7 +108,7 @@ def detect_route_deviations(
             else:
                 candidate.outside.append(point)
                 candidate.returning.clear()
-            elapsed = (_instant(instant) - _instant(candidate.outside[0]["model_at"])).total_seconds()
+            elapsed = (now - _instant(candidate.outside[0]["model_at"])).total_seconds()
             candidate.confirmed = len(candidate.outside) >= min_outside_points and elapsed >= min_outside_s
         elif state == "inside":
             inside_seen = True
@@ -122,6 +140,7 @@ def detect_route_deviations(
                 candidates.append(candidate.diagnostic(state))
             candidate = None
             inside_seen = False
+            last_clear = None
 
     if candidate is not None:
         reason = "return_unobserved" if candidate.confirmed else "insufficient_outside_evidence"

@@ -17,6 +17,7 @@ export type BusHudItem = {
   speedKmh: number;
   tone: BusHudTone;
   selected: boolean;
+  offRouteMeters?: number;
   /** Local ENU position in meters (X=East, Y=Up, Z=South). */
   x: number;
   y: number;
@@ -29,10 +30,11 @@ export function normalizeBusHudTone(tone: BusHudTone): CanonicalBusHudTone {
   return "on_time";
 }
 
-export function statusLabelForTone(tone: BusHudTone): string {
+export function statusLabelForTone(tone: BusHudTone, offRouteMeters?: number): string {
+  if (tone === "gap") return "Нет GPS";
   switch (normalizeBusHudTone(tone)) {
     case "deviation":
-      return "Сбился с пути";
+      return offRouteMeters === undefined ? "Сход с маршрута" : `${Math.round(offRouteMeters)} м от плана`;
     case "late":
       return "Опаздывает";
     default:
@@ -79,7 +81,7 @@ const VERTEX_SHADER = /* glsl */ `
     float worldH = worldW * 0.5 * aScale.y;
     float lift = clamp(dist * 0.02, 0.45, 28.0);
 
-    vec3 center = aAnchor + vec3(0.0, lift, 0.0);
+    vec3 center = aAnchor + vec3(0.0, lift, 0.0) + uCamUp * (worldH * 0.55);
     vec3 worldPos = center
       + uCamRight * (position.x * worldW)
       + uCamUp * (position.y * worldH);
@@ -226,6 +228,7 @@ export class BusHudAtlas {
     bounds: [number, number, number, number];
     opacity: number;
     compact: boolean;
+    scale: number;
   }> = [];
   private readonly accepted: [number, number, number, number][] = [];
   private readonly center = new THREE.Vector3();
@@ -277,7 +280,7 @@ export class BusHudAtlas {
         uCamPos: { value: new THREE.Vector3(0, 100, 100) },
       },
       transparent: true,
-      depthTest: true,
+      depthTest: false,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -336,7 +339,7 @@ export class BusHudAtlas {
     const dark = this.atmosphere !== "day";
     const colors = toneColors(item.tone, this.atmosphere);
     const badge = shortRouteBadge(item.routeLabel);
-    const statusLabel = statusLabelForTone(item.tone);
+    const statusLabel = statusLabelForTone(item.tone, item.offRouteMeters);
     const fontFamily =
       '-apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, system-ui, sans-serif';
 
@@ -486,9 +489,10 @@ export class BusHudAtlas {
     const row2Y = y + 58;
     const chipH = 34;
 
-    ctx.font = `700 17px ${fontFamily}`;
+    const distanceLabel = item.offRouteMeters !== undefined;
+    ctx.font = `700 ${distanceLabel ? 19 : 17}px ${fontFamily}`;
     const labelMetrics = ctx.measureText(statusLabel);
-    const chipW = Math.min(144, Math.ceil(labelMetrics.width) + 28);
+    const chipW = distanceLabel ? w - 28 : Math.min(150, Math.ceil(labelMetrics.width) + 28);
 
     roundRectPath(ctx, x + 14, row2Y, chipW, chipH, 11);
     ctx.fillStyle = colors.statusChipBg;
@@ -509,10 +513,10 @@ export class BusHudAtlas {
     // Right-aligned speed readout
     const spd = Math.round(Math.max(0, item.speedKmh));
     ctx.fillStyle = dark ? "#cbd5e1" : "#334155";
-    ctx.font = `600 17px ${fontFamily}`;
+    ctx.font = `600 ${distanceLabel ? 15 : 17}px ${fontFamily}`;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${spd} км/ч`, x + w - 14, row2Y + chipH / 2 + 0.5);
+    ctx.fillText(`${spd} км/ч`, x + w - 14, distanceLabel ? badgeY + 18 : row2Y + chipH / 2 + 0.5);
 
     ctx.restore();
   }
@@ -537,9 +541,10 @@ export class BusHudAtlas {
       if (opacity < 0.04) continue;
 
       const compact = !item.selected && (zoom < 14.8 || dist > (close ? 72 : 360));
-      const scale = item.selected ? 1.14 : compact ? 0.8 : 0.94;
+      const scale = item.selected ? (item.offRouteMeters === undefined ? 1.14 : 1.58) : compact ? 0.8 : 0.94;
       const width = Math.max(2.2, Math.min(200, dist * 0.115)) * scale;
       this.center.y += Math.max(0.45, Math.min(28, dist * 0.02));
+      this.center.addScaledVector(this.camUp, width * 0.275);
       this.projScratch.copy(this.center).project(camera);
       if (Math.abs(this.projScratch.z) > 1) continue;
       const bounds: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -557,13 +562,13 @@ export class BusHudAtlas {
         }
       }
       if (bounds[0] < 80 || bounds[1] < (vw > 1580 ? 85 : 132) || bounds[2] > vw - 80 || bounds[3] > vh - 105) continue;
-      this.candidates.push({ item, dist, opacity, compact, bounds });
+      this.candidates.push({ item, dist, opacity, compact, scale, bounds });
     }
     this.candidates.sort((a, b) => Number(b.item.selected) - Number(a.item.selected) || a.dist - b.dist);
     this.accepted.length = 0;
     let count = 0;
     let atlasDirty = false;
-    for (const { item, opacity, compact, bounds } of this.candidates) {
+    for (const { item, opacity, compact, scale, bounds } of this.candidates) {
       if (count >= maxVisible) break;
       if (this.accepted.some((b) => bounds[0] < b[2] + 4 && bounds[2] + 4 > b[0] &&
           bounds[1] < b[3] + 4 && bounds[3] + 4 > b[1])) continue;
@@ -571,7 +576,7 @@ export class BusHudAtlas {
       const speed = Math.round(item.speedKmh / 2) * 2;
       const slot = this.allocSlot(item.id);
       const canonicalTone = normalizeBusHudTone(item.tone);
-      const hash = `${this.atmosphere}|${compact}|${item.selected}|${canonicalTone}|${item.routeLabel}|${speed}`;
+      const hash = `${this.atmosphere}|${compact}|${item.selected}|${canonicalTone}|${item.tone}|${item.routeLabel}|${speed}|${item.offRouteMeters ?? ""}`;
       if (this.slotHashes[slot] !== hash) {
         this.drawSlot(slot, { ...item, speedKmh: speed }, compact);
         this.slotHashes[slot] = hash;
@@ -584,7 +589,7 @@ export class BusHudAtlas {
       this.anchors[count * 3 + 2] = item.z;
       this.uvOffsets[count * 2] = col / COLS;
       this.uvOffsets[count * 2 + 1] = (ROWS - 1 - row) / ROWS;
-      this.scales[count * 2] = item.selected ? 1.14 : compact ? 0.8 : 0.94;
+      this.scales[count * 2] = scale;
       this.scales[count * 2 + 1] = 1;
       this.opacities[count] = opacity;
       count++;

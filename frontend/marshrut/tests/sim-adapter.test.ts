@@ -5,6 +5,7 @@ import {
   SIM_FLAG_REPEAT, simTripRows,
 } from "../lib/sim-adapter.ts";
 import { replaySecond, resumeSecond } from "../lib/replay-clock.ts";
+import { planFactSnapshot } from "../lib/plan-fact.ts";
 import type { Delivery, SimRun } from "../lib/sim-types.ts";
 
 const epoch = Date.parse("2026-11-28T02:58:00Z");
@@ -84,6 +85,24 @@ test("остановки и сходы появляются после дост�
 test("маршрут выбирается по рейсу на шкале, повтор пакета не открывает рейс заново", () => {
   assert.equal(activeSimTrips(bundle, 79).get("bus-01")?.trip_id, "t1");
   assert.equal(activeSimTrips(bundle, 80).get("bus-01")?.route_id, "return");
+});
+
+test("план-факт сравнивает только активные рейсы и доставленные результаты на время карты", () => {
+  const delayed = { ...trip.math.stops[0], actual_at: at(20), available_s: 28 };
+  const onTime = { ...trip.math.stops[0], planned_at: at(27), actual_at: at(27), available_s: 37 };
+  const run = hydrateRun({ ...source, trips: [{ ...trip, math: {
+    ...trip.math, outside: { b: 170, c: 210 }, stops: [delayed, onTime],
+  } }] });
+  assert.deepEqual(planFactSnapshot(run, 20, 27).detours, []);
+  assert.deepEqual(planFactSnapshot(run, 20, 27).delays, []);
+  assert.deepEqual(planFactSnapshot(run, 19, 28).delays, []);
+  const simultaneous = planFactSnapshot(run, 20, 28);
+  assert.equal(simultaneous.detours[0].value, 210);
+  assert.equal(simultaneous.delays[0].value, 10);
+  assert.equal(simultaneous.delays[0].stop.schedule_status, "on_time");
+  assert.deepEqual(planFactSnapshot(run, 27, 37).delays, []);
+  assert.equal(planFactSnapshot(run, 45, 55).withoutGps, 1);
+  assert.equal(planFactSnapshot(run, 71, 80).inService, 0);
 });
 
 test("часы воспроизведения монотонны, F5 сохраняет паузу и продолжает активный снимок", () => {

@@ -13,7 +13,6 @@ import {
 import {
   coordinate,
   defaultScenario,
-  distanceToRoute,
   observedEvent,
   type Coordinate,
   type Fleet,
@@ -28,7 +27,7 @@ import {
   routeMeasure,
 } from "@/lib/vehicle-status";
 import {
-  activeSimTrips, hydrateRun, PRESENTATION_BUFFER_S, simBundleToSessionData, simBusToReport, simTripRows, tripPosition, truthRows,
+  activeSimTrips, currentRouteDistance, hydrateRun, PRESENTATION_BUFFER_S, simBundleToSessionData, simBusToReport, simTripRows, tripPosition, truthRows,
 } from "@/lib/sim-adapter";
 import { replaySecond, resumeSecond, type ReplayClock } from "@/lib/replay-clock";
 import { DEFAULT_BUS_MODEL_ID, type BusFrontAxis, type BusModelPreset } from "@/lib/bus-models";
@@ -50,7 +49,7 @@ type Run = {
 };
 export type CameraMode = "2D" | "3D" | "3F";
 type Transport = { seconds: number; playing: boolean };
-type Focus = { position: Coordinate };
+type Focus = { position: Coordinate; extent?: Coordinate[] };
 type Snapshot = { key: string; second: number; playing: boolean; rate: number; at: number; selected?: string; tripId?: string };
 const sessionKey = "marshrut.replay.v2";
 const mapViewKey = "marshrut.map-view.v1";
@@ -126,12 +125,11 @@ function computeSimBusStatus(
   cursor: number,
   report: Report,
   routeCoords: Coordinate[],
-  threshold: number,
+  displayAt: number,
 ) {
   const observed = observedEvent(points, cursor);
   const accepted = reliableSamples(points, cursor, report.detected);
   const last = accepted.at(-1);
-  const previous = accepted.at(-2);
   const raw = observed.at(-1);
   const age = last ? Math.max(0, cursor - last.second) : null;
   const quality = !last
@@ -142,23 +140,7 @@ function computeSimBusStatus(
         ? "Позиция не подтверждена"
         : null;
   const hasShape = routeCoords.length >= 2;
-  const currentDistance =
-    last && hasShape ? distanceToRoute(coordinate(last), routeCoords) : 0;
-  const activeMathDeviation = bus?.math.deviations.find(
-    (d) => d.available_s <= cursor && d.start_s <= cursor && cursor <= d.end_s,
-  );
-  const departure = !quality
-    ? activeMathDeviation
-      ? Math.max(currentDistance, activeMathDeviation.max_distance_m)
-      : last &&
-          previous &&
-          hasShape &&
-          currentDistance > threshold + (last.accuracyM ?? 0) &&
-          last.second - previous.second <= freshness &&
-          distanceToRoute(coordinate(previous), routeCoords) > threshold + (previous.accuracyM ?? 0)
-        ? currentDistance
-        : null
-    : null;
+  const departure = bus ? currentRouteDistance(bus, displayAt, cursor)?.meters ?? null : null;
   const now = last
     ? Date.parse(last.timestamp) + (cursor - last.second) * 1000
     : null;
@@ -519,9 +501,10 @@ function useSessionState() {
     : undefined;
   const report = useMemo(() => selectedSimBus
     ? simBusToReport(selectedSimBus, reportCursor) : emptyReport, [selectedSimBus, reportCursor]);
+  const displayAt = run.source === "simulation" ? cursor - PRESENTATION_BUFFER_S : cursor;
   const status = useMemo(() => computeSimBusStatus(
-    selectedSimBus, selectedRows ?? [], cursor, report, selectedRoute?.coordinates ?? [], run.scenario.threshold,
-  ), [selectedSimBus, selectedRows, cursor, report, selectedRoute, run.scenario.threshold]);
+    selectedSimBus, selectedRows ?? [], cursor, report, selectedRoute?.coordinates ?? [], displayAt,
+  ), [selectedSimBus, selectedRows, cursor, report, selectedRoute, displayAt]);
 
   const start = useCallback(() => requestRun({ settings: draft }), [draft, requestRun]);
   const cancelRun = useCallback(() => {

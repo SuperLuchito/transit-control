@@ -196,6 +196,20 @@ class RnisAndSurgutTest(unittest.TestCase):
             self.assertEqual(result["mode"], "computed")
             self.assertEqual(len(result["ground_truth"]), 2)
 
+    def test_surgut_detour_joins_the_planned_direction_at_dk_stroitel(self):
+        request = json.loads(SURGUT_DEMO.read_text(encoding="utf-8"))
+        parameters = next(e["parameters"] for e in request["config"]["scenario"] if e["kind"] == "route_deviation")
+        plan = next(p for p in request["plans"] if p["trip_id"] == parameters["trip_id"])
+        roads = {r["road_id"]: r for r in request["cartography"]["roads"]}
+        detour = [roads[rid] for rid in parameters["road_ids"]]
+        planned = [roads[rid] for rid in plan["road_ids"]]
+        incoming = next(road for road in planned if road["to_node"] == detour[0]["from_node"])
+        outgoing = next(road for road in planned if road["from_node"] == detour[-1]["to_node"])
+        itinerary = [incoming, *detour, outgoing]
+        for before, after in zip(itinerary, itinerary[1:]):
+            self.assertEqual(before["to_node"], after["from_node"])
+            self.assertNotEqual(before["from_node"], after["to_node"])
+
     def test_surgut_demo_input_runs_cleanly_and_preserves_qa_separation(self):
         req = json.loads(SURGUT_DEMO.read_text(encoding="utf-8"))
         check_schema("SimulationInput", req)

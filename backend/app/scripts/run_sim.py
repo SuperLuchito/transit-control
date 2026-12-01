@@ -17,8 +17,10 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 from backend.analysis.route_progress import METHOD_REVISION
+from backend.analysis.route_metrics import nearest_route_positions
 from backend.analysis.verdict import RULES_REVISION, analyze_trip
 from backend.simulation import simulate
+from backend.simulation.engine import trip_route_choices
 from backend.simulation.fleet import (
     SURGUT_META,
     generate_surgut_fleet,
@@ -26,7 +28,7 @@ from backend.simulation.fleet import (
 )
 
 SCHEMA = "marshrut-sim-v2"
-CACHE_REVISION = 7
+CACHE_REVISION = 9
 MAX_VEHICLES = 200
 MAX_TRIPS = 400
 SURGUT_TZ = timezone(timedelta(hours=5))
@@ -253,6 +255,19 @@ def preset_input(preset: str) -> dict:
             "vehicle_id": vehicle, "kind": kind, "start_at": stamp(start, begin),
             "end_at": stamp(start, end), "parameters": params,
         })
+    forward = [(index, plan) for index, plan in enumerate(request["plans"][:100])
+               if plan["route_id"] == "surgut-10-forward"]
+    for index, plan in forward[::12][:4]:
+        vehicle = vehicle_id(index)
+        begin = plan["stops"][9]["arrival_at"]
+        end = (instant(plan["stops"][12]["departure_at"]) + timedelta(minutes=4)).isoformat()
+        trip = {"trip_id": plan["trip_id"]}
+        request["config"]["scenario"].extend([
+            {"vehicle_id": vehicle, "kind": "route_deviation", "start_at": begin, "end_at": end,
+             "parameters": trip | {"leg_index": 10, "road_ids": META["detour_leg10_road_ids"]}},
+            {"vehicle_id": vehicle, "kind": "telemetry_profile", "start_at": begin, "end_at": end,
+             "parameters": trip | {"moving_interval_s": 1}},
+        ])
     return request
 
 
@@ -278,28 +293,51 @@ def math_report(plan: dict, vehicle: str, deliveries: list, start: datetime, thr
     )
     analysis = result["analysis"]
     assessment = analysis["assessment"]
-    deviations = [{
-        "start_s": second(event["start_at"]),
-        "end_s": second(event["end_at"]),
-        "available_s": available(event["evidence_ids"], event["end_at"]),
-        "max_distance_m": event["max_distance_m"],
-        "track": [observations[oid]["position"] for oid in event["evidence_ids"]
-                  if second(event["start_at"]) <= second(observations[oid]["measured_at"]) <= second(event["end_at"])],
-    } for event in analysis["events"] if event["kind"] == "route_deviation"]
+    distances = {point["observation_id"]: point["distance_to_route_m"]
+                 for point in analysis["processed"] if point["quality"] == "observed"}
+    outside = {oid: meters for oid, meters in distances.items()
+               if (observations[oid]["accuracy_m"] is not None or nominal)
+               and meters > threshold + (observations[oid]["accuracy_m"] or 0)}
+    deviations = []
+    peak_ids = []
+    for event in analysis["events"]:
+        if event["kind"] != "route_deviation":
+            continue
+        start_s, end_s = second(event["start_at"]), second(event["end_at"])
+        evidence = sorted(
+            (second(observations[oid]["measured_at"]), oid) for oid in event["evidence_ids"]
+        )
+        track_ids = [oid for at, oid in evidence if start_s <= at <= end_s]
+        peak = next((oid for oid in track_ids if distances[oid] == event["max_distance_m"]), None)
+        track = [observations[oid]["position"] for oid in track_ids]
+        deviations.append({
+            "event_id": event["event_id"],
+            "start_s": start_s, "end_s": end_s,
+            "duration_s": event["duration_s"],
+            "available_s": available(event["evidence_ids"], event["end_at"]),
+            "max_distance_m": event["max_distance_m"],
+            "route_part_id": event["route_part_id"],
+            "start_position": next((observations[oid]["position"] for at, oid in evidence if at == start_s), None),
+            "end_position": next((observations[oid]["position"] for at, oid in evidence if at == end_s), None),
+            "track": track,
+        })
+        peak_ids.append(peak)
+    anchor_ids = list(dict.fromkeys([*outside, *(oid for oid in peak_ids if oid)]))
+    anchors = dict(zip(anchor_ids, nearest_route_positions(
+        plan["coordinates"], [observations[oid]["position"] for oid in anchor_ids],
+    ), strict=True))
+    for deviation, peak in zip(deviations, peak_ids, strict=True):
+        if peak:
+            deviation["peak"] = {
+                "position": observations[peak]["position"], "plan_position": anchors[peak],
+                "at_s": second(observations[peak]["measured_at"]),
+            }
     stops = [{
         "stop_id": stop["stop_id"], "name": planned["name"], "position": planned["position"],
         "planned_at": stop["planned_at"], "actual_at": stop["actual_at"], "status": stop["status"],
         "available_s": available(stop["evidence_ids"], stop["actual_at"] or stop["planned_at"]),
         "schedule_status": stop["schedule_status"],
     } for stop, planned in zip(result["schedule"]["stops"], plan["stops"], strict=True)]
-    observed_points = [point for point in analysis["processed"] if point["quality"] == "observed"]
-    usable = {point["observation_id"] for point in observed_points}
-    outside = {}
-    for point in observed_points:
-        oid = point["observation_id"]
-        accuracy = observations[oid]["accuracy_m"]
-        if (accuracy is not None or nominal) and point["distance_to_route_m"] > threshold + (accuracy or 0):
-            outside[oid] = point["distance_to_route_m"]
     return {
         "mode": analysis["mode"],
         "verdict": assessment["verdict"],
@@ -310,8 +348,9 @@ def math_report(plan: dict, vehicle: str, deliveries: list, start: datetime, thr
         "deviations": deviations,
         "stops": stops,
         "gaps": result["route"]["gaps"],
-        "outlier_ids": sorted(observations.keys() - usable),
+        "outlier_ids": sorted(observations.keys() - distances.keys()),
         "outside": outside,
+        "outside_plan": {oid: anchors[oid] for oid in outside},
     }
 
 
@@ -328,6 +367,7 @@ def build_bundle(request: dict, settings: dict | None, preset: str | None, key: 
     for delivery in deliveries:
         by_trip[delivery["observation"]["trip_id"]].append(delivery)
     route_facts = {row["trip_id"]: row["positions"] for row in result["ground_truth"]}
+    route_choices = trip_route_choices(request)
     routes = {}
     trips = []
     for index, plan in enumerate(request["plans"]):
@@ -346,6 +386,7 @@ def build_bundle(request: dict, settings: dict | None, preset: str | None, key: 
             "start_s": second(facts[0]["model_at"]),
             "end_s": max(second(facts[-1]["model_at"]), second(packets[-1]["received_at"]) if packets else 0),
             "math": report,
+            "route_choices": route_choices.get(plan["trip_id"], []),
         })
 
     roads = {road["road_id"]: road for road in request["cartography"]["roads"]}

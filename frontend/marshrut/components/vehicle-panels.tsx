@@ -64,13 +64,14 @@ export function VehiclePanel() {
   const [modelError, setModelError] = useState("");
 
   const simBus = selectedSimBus;
-  const tone = simBus && !status.quality
-    ? classifySimBusTone(simBus, { outside: status.departure !== null }, cursor, cursor, run.start!)
-    : "on_time";
+  const deviations = simBus?.math.deviations.filter((event) => event.available_s <= cursor) ?? [];
+  const maxDistance = deviations.reduce((maximum, event) => Math.max(maximum, event.max_distance_m), 0);
+  const tone = status.departure !== null ? "deviation"
+    : simBus && !status.quality ? classifySimBusTone(simBus, { outside: false }, cursor, cursor, run.start!) : "on_time";
   const pill = status.quality
     ? { tone: "neutral", label: status.quality, detail: "" }
     : tone === "deviation"
-      ? { tone: "critical", label: "Сбился с пути", detail: status.value }
+      ? { tone: "critical", label: "Сход с маршрута", detail: status.value + " от плана" }
       : tone === "late"
         ? { tone: "warning", label: "Опаздывает", detail: status.value }
         : { tone: "blue", label: "Вовремя", detail: "" };
@@ -146,6 +147,11 @@ export function VehiclePanel() {
               {pill.detail ? " · " + pill.detail : ""}
             </span>
           </p>
+          {deviations.length > 0 && (
+            <p className="muted confirmed-arrival">
+              Сходов за рейс {deviations.length} · максимум {Math.round(maxDistance)} м
+            </p>
+          )}
           {simBus && (run.source === "import" || cursor >= simBus.end_s) && (
             <p className="muted confirmed-arrival">
               Оценка рейса:{" "}

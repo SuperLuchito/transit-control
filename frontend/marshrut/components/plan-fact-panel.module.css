@@ -1,0 +1,175 @@
+.dashboard {
+  --pf-surface: var(--surface-card, var(--white));
+  --pf-hover: var(--surface-card-hover, #f4f8ff);
+  --pf-alert: #b91c1c;
+  --pf-delay: #92400e;
+  display: grid;
+  gap: 14px;
+  padding: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+:global(:root:is([data-atmosphere="dusk"], [data-atmosphere="night"])) .dashboard {
+  --pf-alert: #fca5a5;
+  --pf-delay: #fdba74;
+}
+
+.context, .readingsHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.context :is(time, b) { color: var(--ink); font-weight: 700; }
+.context time { margin-inline-start: 4px; }
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metrics button, .directions button, .row {
+  text-align: start;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.metrics button {
+  min-width: 0;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--pf-surface);
+}
+
+.metrics button:hover, .directions button:hover, .row:hover { background: var(--pf-hover); }
+.metrics button[aria-pressed="true"], .directions button[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 8%, var(--pf-surface));
+}
+.metrics button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--blue);
+}
+
+.metricLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.metricLabel svg, .detail svg { flex: none; }
+.metrics strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 30px;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+
+.dashboard [data-kind="detour"] :is(strong, .metricLabel svg) { color: var(--pf-alert); }
+.dashboard [data-kind="delay"] :is(strong, .metricLabel svg) { color: var(--pf-delay); }
+.readings { display: grid; gap: 8px; }
+.readingsHeader h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 720;
+}
+
+.route {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--pf-surface);
+}
+
+.directions {
+  display: grid;
+  gap: 5px;
+}
+
+.directions button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--pf-surface);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.routeName { display: flex; align-items: center; gap: 6px; }
+.routeMetric { display: grid; justify-items: end; white-space: nowrap; }
+.routeMetric strong { font-size: 14px; }
+.routeNumber {
+  flex: none;
+  padding: 3px 6px;
+  border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--ink);
+  font-weight: 750;
+}
+
+.route ul { margin: 0; padding: 0; list-style: none; }
+.row {
+  display: grid;
+  width: 100%;
+  min-height: 48px;
+  gap: 5px;
+  padding: 9px 10px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+}
+
+.row:focus-visible { outline-offset: -3px; }
+.row[data-selected="true"] { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.row:active { background: color-mix(in srgb, var(--blue) 17%, transparent); }
+.route li:first-child .row { border-top: 0; border-radius: 11px 11px 0 0; }
+.route li:last-child .row { border-radius: 0 0 11px 11px; }
+.route li:only-child .row { border-radius: 11px; }
+.rowLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.2;
+}
+
+.vehicle { font-weight: 720; overflow-wrap: anywhere; }
+.rowLine strong { font-size: 17px; text-align: end; }
+.locate { color: var(--muted); }
+.hint, .detail, .empty { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.detail { display: flex; align-items: baseline; gap: 4px; }
+.detail[data-late="true"] { color: var(--pf-delay); font-weight: 650; }
+.empty {
+  padding: 16px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--pf-surface);
+}
+
+@media (max-width: 420px) {
+  .metrics button { padding-inline: 8px; }
+  .metricLabel { gap: 4px; }
+  .metricLabel svg { width: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metrics button, .directions button, .row { transition: none; }
+}

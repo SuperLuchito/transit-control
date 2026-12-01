@@ -36,16 +36,9 @@ export type RenderBusState = {
   speedKmh: number;
   tone: BusHudTone;
   selected: boolean;
+  offRouteMeters?: number;
   braking: boolean;
   indicator: -1 | 0 | 1;
-};
-
-export type CorridorPayload = {
-  planned: Coordinate[][];
-  actual: Coordinate[][];
-  deviations: Coordinate[][];
-  jam: Coordinate[][];
-  qaTruth: Coordinate[][];
 };
 
 export type BusModelConfig = {
@@ -129,34 +122,6 @@ const SIMPLE_UV_VERTEX = /* glsl */ `
 `;
 
 /**
- * Clean matte route corridor ribbon (planned route, deviation track, jam, QA truth).
- * Smooth anti-aliased edges, optional crisp dashes, zero additive neon glow.
- */
-const CORRIDOR_FRAGMENT = /* glsl */ `
-  uniform vec3 uColor;
-  uniform float uOpacity;
-  uniform float uDashed;
-  varying vec2 vUv;
-
-  void main() {
-    float across = abs(vUv.y - 0.5) * 2.0;
-    float edgeMask = 1.0 - smoothstep(0.84, 1.0, across);
-
-    float dashMask = 1.0;
-    if (uDashed > 0.5) {
-      float f = fract(vUv.x / 14.0);
-      dashMask = smoothstep(0.04, 0.12, f) * (1.0 - smoothstep(0.58, 0.66, f));
-    }
-
-    float alpha = edgeMask * dashMask * uOpacity;
-    if (alpha < 0.01) discard;
-
-    gl_FragColor = vec4(uColor, alpha);
-    #include <colorspace_fragment>
-  }
-`;
-
-/**
  * Interactive Tesla-style Dynamic Forward Path Ribbon (45m lead-ahead lane carpet).
  * Soft translucent status-colored carpet with clean painted directional chevrons
  * gently advancing ahead of the selected bus — matte & crisp, zero neon bloom.
@@ -230,90 +195,6 @@ export class SurgutProjection {
       z: (mc.y - this.originMc.y) / this.meterScale,
     };
   }
-}
-
-/**
- * Builds a clean, flat ground-hugging ribbon mesh along one or more polylines
- * with arc-length UV.x (in meters) and cross-section UV.y in [0..1].
- */
-function buildRibbonGeometry(
-  polylines: Coordinate[][],
-  proj: SurgutProjection,
-  halfWidth: number,
-  elevationY: number,
-): THREE.BufferGeometry | null {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  let vertexOffset = 0;
-
-  for (const line of polylines) {
-    if (line.length < 2) continue;
-    const pts = line.map(([lon, lat]) => proj.lngLatToLocal(lon, lat));
-    let dist = 0;
-
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i];
-      if (i > 0) {
-        dist += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z);
-      }
-
-      let tx = 0;
-      let tz = 0;
-      if (i === 0) {
-        tx = pts[1].x - p.x;
-        tz = pts[1].z - p.z;
-      } else if (i === pts.length - 1) {
-        tx = p.x - pts[i - 1].x;
-        tz = p.z - pts[i - 1].z;
-      } else {
-        const dx1 = p.x - pts[i - 1].x;
-        const dz1 = p.z - pts[i - 1].z;
-        const l1 = Math.hypot(dx1, dz1) || 1;
-        const dx2 = pts[i + 1].x - p.x;
-        const dz2 = pts[i + 1].z - p.z;
-        const l2 = Math.hypot(dx2, dz2) || 1;
-        tx = dx1 / l1 + dx2 / l2;
-        tz = dz1 / l1 + dz2 / l2;
-      }
-      const tl = Math.hypot(tx, tz) || 1;
-      tx /= tl;
-      tz /= tl;
-
-      const px = -tz * halfWidth;
-      const pz = tx * halfWidth;
-
-      positions.push(
-        p.x - px,
-        elevationY,
-        p.z - pz,
-        p.x + px,
-        elevationY,
-        p.z + pz,
-      );
-      uvs.push(dist, 0, dist, 1);
-
-      if (i > 0) {
-        const a = vertexOffset + (i - 1) * 2;
-        const b = a + 1;
-        const c = a + 2;
-        const d = a + 3;
-        indices.push(a, c, b, b, c, d);
-      }
-    }
-    vertexOffset += pts.length * 2;
-  }
-
-  if (indices.length === 0) return null;
-  const geom = new THREE.BufferGeometry();
-  geom.setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute(positions, 3),
-  );
-  geom.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geom.setIndex(indices);
-  geom.computeBoundingSphere();
-  return geom;
 }
 
 type InstancedBusPart = {
@@ -490,10 +371,6 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
   private busModelOverrides: Record<string, string> = {};
   private knownPresets = new Map<string, BusModelPreset>();
 
-  // Clean matte route corridors
-  private readonly corridorGroup = new THREE.Group();
-  private corridorMaterials: THREE.ShaderMaterial[] = [];
-
   // Interactive Dynamic Forward Path Ribbon (45m Tesla-style lead-ahead carpet)
   private readonly forwardRibbonMesh: THREE.Mesh;
   private readonly forwardRibbonMat: THREE.ShaderMaterial;
@@ -511,6 +388,13 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
   private readonly forwardRibbonPtsScratch: Array<{ x: number; z: number }> = [];
 
   private readonly hudAtlas = new BusHudAtlas();
+  private readonly hudScene = new THREE.Scene();
+  readonly hudLayer: CustomLayerInterface = {
+    id: "surgut-bus-labels",
+    type: "custom",
+    renderingMode: "2d",
+    render: (gl) => this.renderScene(gl, this.hudScene),
+  };
 
   private atmosphere: AtmospherePreset = "day";
   private mode3d = true;
@@ -601,9 +485,6 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
     this.contactShadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.scene.add(this.contactShadows);
 
-    // Clean matte route corridors
-    this.scene.add(this.corridorGroup);
-
     // Pre-allocated dynamic Tesla-style 45m forward path ribbon
     for (let i = 0; i < MAX_FORWARD_RIBBON_PTS - 1; i++) {
       const a = i * 2;
@@ -660,7 +541,7 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
 
     // Single-draw-call GPU HUD billboards
     this.hudAtlas.setAtmosphere(this.atmosphere);
-    this.scene.add(this.hudAtlas.mesh);
+    this.hudScene.add(this.hudAtlas.mesh);
   }
 
   onAdd(map: MapLibreMap, gl: WebGL2RenderingContext) {
@@ -694,7 +575,6 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
     this.disposed = true;
     this.disposeAllBusModels();
     this.disposeWorldAssets();
-    this.clearCorridors();
 
     if (this.shelterGroup) {
       this.scene.remove(this.shelterGroup);
@@ -913,114 +793,6 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
     this.forwardRibbonMat.uniforms.uColor.value.setHex(statusHexForTone(tone));
     this.forwardRibbonMat.uniforms.uTotalLength.value = Math.max(4.0, dist);
     this.forwardRibbonMesh.visible = true;
-  }
-
-  /**
-   * Builds clean, smoothly rounded, matte route corridors (NO neon glow / NO additive blending).
-   */
-  setCorridors(corridors: CorridorPayload) {
-    this.clearCorridors();
-
-    const specs: Array<{
-      lines: Coordinate[][];
-      color: number;
-      halfWidth: number;
-      y: number;
-      opacity: number;
-      dashed: number;
-      renderOrder: number;
-    }> = [
-      {
-        lines: corridors.planned,
-        color: 0x537b9e,
-        halfWidth: 0.8,
-        y: 0.12,
-        opacity: 0.44,
-        dashed: 0,
-        renderOrder: 3,
-      },
-      {
-        // Subtle clean actual GPS trace
-        lines: corridors.actual,
-        color: 0x407887,
-        halfWidth: 0.8,
-        y: 0.145,
-        opacity: 0.58,
-        dashed: 1,
-        renderOrder: 4,
-      },
-      {
-        // Subtle translucent warm amber/orange traffic jam corridor (RED reserved strictly for deviations!)
-        lines: corridors.jam,
-        color: 0xf59e0b,
-        halfWidth: 2.8,
-        y: 0.155,
-        opacity: 0.24,
-        dashed: 0,
-        renderOrder: 5,
-      },
-      {
-        // Bold matte red off-route deviation track (#dc2626, ZERO neon!)
-        lines: corridors.deviations,
-        color: 0xb63b36,
-        halfWidth: 1.65,
-        y: 0.22,
-        opacity: 0.92,
-        dashed: 0,
-        renderOrder: 6,
-      },
-      {
-        // Opt-in QA reference track (clean matte dashed green)
-        lines: corridors.qaTruth,
-        color: 0x10b981,
-        halfWidth: 1.35,
-        y: 0.25,
-        opacity: 0.84,
-        dashed: 1,
-        renderOrder: 7,
-      },
-    ];
-
-    for (const s of specs) {
-      if (!s.lines.length) continue;
-      const geom = buildRibbonGeometry(
-        s.lines,
-        this.projection,
-        s.halfWidth,
-        s.y,
-      );
-      if (!geom) continue;
-      const mat = new THREE.ShaderMaterial({
-        vertexShader: SIMPLE_UV_VERTEX,
-        fragmentShader: CORRIDOR_FRAGMENT,
-        uniforms: {
-          uColor: { value: new THREE.Color(s.color) },
-          uOpacity: { value: s.opacity },
-          uDashed: { value: s.dashed },
-        },
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        blending: THREE.NormalBlending,
-      });
-      const mesh = new THREE.Mesh(geom, mat);
-      mesh.renderOrder = s.renderOrder;
-      mesh.frustumCulled = false;
-      this.corridorGroup.add(mesh);
-      this.corridorMaterials.push(mat);
-    }
-
-    this.map?.triggerRepaint();
-  }
-
-  private clearCorridors() {
-    while (this.corridorGroup.children.length > 0) {
-      const child = this.corridorGroup.children[0] as THREE.Mesh;
-      this.corridorGroup.remove(child);
-      child.geometry.dispose();
-    }
-    for (const m of this.corridorMaterials) m.dispose();
-    this.corridorMaterials = [];
   }
 
   private disposeWorldAssets() {
@@ -1293,6 +1065,7 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
         speedKmh: bus.speedKmh,
         tone: bus.tone,
         selected: bus.selected,
+        offRouteMeters: bus.offRouteMeters,
         x: local.x,
         y: 0.06,
         z: local.z,
@@ -1388,6 +1161,11 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
     this.hudAtlas.update(this.hudScratch, this.map.getZoom(), this.camEye, this.camera,
       gl.drawingBufferWidth / (window.devicePixelRatio || 1), gl.drawingBufferHeight / (window.devicePixelRatio || 1));
 
+    this.renderScene(gl, this.scene);
+  }
+
+  private renderScene(gl: WebGLRenderingContext | WebGL2RenderingContext, scene: THREE.Scene) {
+    if (!this.renderer || this.disposed) return;
     this.renderer.resetState();
     this.renderer.setViewport(
       0,
@@ -1395,7 +1173,7 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
       gl.drawingBufferWidth,
       gl.drawingBufferHeight,
     );
-    this.renderer.render(this.scene, this.camera);
-    gl.bindVertexArray(null);
+    this.renderer.render(scene, this.camera);
+    if ("bindVertexArray" in gl) gl.bindVertexArray(null);
   }
 }

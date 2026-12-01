@@ -14,6 +14,7 @@ import { MAX_INTERP_GAP_S, simTripRows } from "@/lib/sim-adapter";
 import { classifySimBusTone } from "./map-motion";
 import { useSession } from "./session";
 import { MapPanel, PanelRail, usePanels } from "./panels";
+import { PlanFactPanel } from "./plan-fact-panel";
 import { GpsDetails, VehiclePanel } from "./vehicle-panels";
 import { reliableSamples } from "@/lib/vehicle-status";
 
@@ -192,9 +193,10 @@ export function Monitoring() {
   return (
     <>
       <PanelRail
-        ids={["fleet", "stops", "vehicle", "telemetry", "events", "legend"]}
+        ids={["fleet", "stops", "plan-fact", "vehicle", "telemetry", "events", "legend"]}
         alert={fleet.some((entry) => entry.departure || entry.offline)}
       />
+      <PlanFactPanel />
       <MapPanel id="fleet">
         <div className="fleet">
           <div className="fleet-meta muted">

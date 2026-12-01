@@ -84,6 +84,8 @@ export type Detected = {
   distance: number;
   position: Coordinate;
   track: Coordinate[];
+  routePartId?: string;
+  durationS?: number;
 };
 export type StopRow = {
   name: string;
@@ -183,9 +185,9 @@ const local = ([x, y]: Coordinate): Coordinate => [
   (y - 61.25) * metersNorth,
 ];
 
-export function distanceToRoute(point: Coordinate, shape: Coordinate[]) {
+export function nearestPointOnRoute(point: Coordinate, shape: Coordinate[]) {
   const p = local(point);
-  let nearest = Infinity;
+  let nearest: { position: Coordinate; distance: number } | undefined;
   for (let i = 1; i < shape.length; i++) {
     const a = local(shape[i - 1]),
       b = local(shape[i]);
@@ -194,20 +196,27 @@ export function distanceToRoute(point: Coordinate, shape: Coordinate[]) {
     const t = clamp(
       ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1),
     );
-    nearest = Math.min(
-      nearest,
-      Math.hypot(p[0] - a[0] - x * t, p[1] - a[1] - y * t),
-    );
+    const distance = Math.hypot(p[0] - a[0] - x * t, p[1] - a[1] - y * t);
+    if (!nearest || distance < nearest.distance) {
+      const [lon, lat] = shape[i - 1];
+      nearest = {
+        position: [lon + (shape[i][0] - lon) * t, lat + (shape[i][1] - lat) * t],
+        distance,
+      };
+    }
   }
   return nearest;
+}
+export function distanceToRoute(point: Coordinate, shape: Coordinate[]) {
+  return nearestPointOnRoute(point, shape)?.distance ?? Infinity;
 }
 export const isActive = (event: ScenarioEvent, second: number) =>
   event.second <= second && second < event.second + event.duration;
 
-export function observedEvent(rows: PlaybackPoint[], cursor: number) {
+export function observedEvent(rows: PlaybackPoint[], cursor: number, availableAt = cursor) {
   const end = rows.findIndex((p) => p.second > cursor);
   return (end === -1 ? rows : rows.slice(0, end)).filter(
-    (point) => (point.receivedSecond ?? point.second) <= cursor,
+    (point) => (point.receivedSecond ?? point.second) <= availableAt,
   );
 }
 

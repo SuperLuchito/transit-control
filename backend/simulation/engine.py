@@ -555,6 +555,52 @@ def _resolve_motion_profile(config_events: list[Event]) -> MotionProfile:
     return MotionProfile(accel, decel, max_speed)
 
 
+def _leg_alternative(path, stop_distances, roads, event, *, is_v2):
+    first = event.parameters["leg_index"]
+    last = event.parameters.get("end_leg_index", first)
+    if last + 1 >= len(stop_distances):
+        raise ValueError("Invalid leg_index for a route alternative")
+    planned = path.between(stop_distances[first], stop_distances[last + 1])
+    raw = road_path(roads, event.parameters["road_ids"], geodesic=is_v2)
+    actual, divergent = alternative(planned, raw, event.kind, allow_mid_leg=is_v2)
+    return planned, actual, divergent, last
+
+
+def trip_route_choices(request: JsonObject) -> dict[str, list[list[list[float]]]]:
+    """Return configured road itineraries, without execution times or ground truth."""
+    config = request["config"]
+    if not any(event["kind"] in ROUTE_KINDS for event in config["scenario"]):
+        return {}
+    is_v2 = config["inputs"]["simulator"] == ENGINE_V2
+    epoch = datetime.fromisoformat(config["model_start_at"])
+    roads = road_index(request["cartography"])
+    assignment = {plan["trip_id"]: f"bus-{index % config['vehicle_count'] + 1:02d}"
+                  for index, plan in enumerate(request["plans"])}
+    scenarios = read_events(config["scenario"], set(assignment.values()), assignment,
+                            lambda value: (datetime.fromisoformat(value) - epoch).total_seconds(),
+                            allow_v2=is_v2, valid_roads=set(roads))
+    choices = {}
+    for plan in request["plans"]:
+        trip = plan["trip_id"]
+        local = [event for event in scenarios[assignment[trip]] if event.parameters.get("trip_id", trip) == trip]
+        alternatives = [event for event in local if event.kind in ROUTE_KINDS]
+        if not alternatives:
+            continue
+        path = road_path(roads, plan["road_ids"], geodesic=is_v2)
+        stops, _ = project_stops_to_path(path, plan["stops"], placements=_resolve_placements(plan, scenarios["*"] + local))
+        routes = []
+        for event in alternatives:
+            _, actual, _, last = _leg_alternative(path, stops, roads, event, is_v2=is_v2)
+            start, end = stops[event.parameters["leg_index"]], stops[last + 1]
+            prefix = [point for point, distance in zip(path.points, path.distances) if distance < start]
+            suffix = [point for point, distance in zip(path.points, path.distances) if distance > end]
+            coordinates = vertices(prefix + actual.points + suffix)
+            if coordinates not in routes:
+                routes.append(coordinates)
+        choices[trip] = routes
+    return choices
+
+
 def run_trip(
     plan: JsonObject, path: Path, stops: list[tuple[float, float]], roads: dict[str, JsonObject],
     events: list[Event], ready: float, config_events: list[Event] | None = None, *, is_v2: bool = False,
@@ -567,14 +613,10 @@ def run_trip(
     alternatives = {}
     for event in events:
         if event.kind in ROUTE_KINDS:
-            index = event.parameters["leg_index"]
-            end_leg = event.parameters.get("end_leg_index", index)
-            if end_leg >= len(legs):
-                raise ValueError(f"Invalid leg_index for trip {plan['trip_id']}")
-            planned_span = legs[index] if end_leg == index else path.between(stop_distances[index], stop_distances[end_leg + 1])
-            actual_raw = road_path(roads, event.parameters["road_ids"], geodesic=is_v2)
-            actual, divergent = alternative(planned_span, actual_raw, event.kind, allow_mid_leg=is_v2)
-            alternatives[event.index] = planned_span, actual, divergent, end_leg
+            try:
+                alternatives[event.index] = _leg_alternative(path, stop_distances, roads, event, is_v2=is_v2)
+            except ValueError as error:
+                raise ValueError(f"{error} in trip {plan['trip_id']}") from error
 
     pass_throughs: dict[int, Event] = {}
     for event in events:

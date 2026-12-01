@@ -47,10 +47,16 @@ export type SimRouteGeometry = {
 };
 
 export type SimMathDeviation = {
+  event_id?: string;
   start_s: number;
   end_s: number;
   available_s: number;
+  duration_s?: number;
   max_distance_m: number;
+  route_part_id?: string;
+  start_position?: Coordinate | null;
+  end_position?: Coordinate | null;
+  peak?: { position: Coordinate; plan_position: Coordinate; at_s: number };
   track: Coordinate[];
 };
 
@@ -73,6 +79,7 @@ type SimMath = {
   stops: SimMathStop[];
   outlier_ids: string[];
   outside: Record<string, number>;
+  outside_plan?: Record<string, Coordinate>;
   gaps: { start_at: string; end_at: string; quality: string; reason: string }[];
 };
 
@@ -84,6 +91,7 @@ type SimTrip = {
   start_s: number;
   end_s: number;
   math: SimMath;
+  route_choices?: Coordinate[][];
 };
 
 export type SimBusTrip = SimTrip & {
