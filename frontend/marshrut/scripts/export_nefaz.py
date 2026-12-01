@@ -2,6 +2,7 @@
 
 import sys
 from collections import defaultdict
+from math import radians
 from pathlib import Path
 
 import bpy
@@ -29,7 +30,7 @@ def collect(detailed):
                 continue
             obj = bpy.data.objects.new(source.name, mesh)
             scene.collection.objects.link(obj)
-            meshes.append((source, obj))
+            meshes.append((source, obj, collection.name[:2]))
     return meshes
 
 
@@ -66,17 +67,21 @@ def style(material, source, mesh, detailed, materials):
 def export(meshes, path, detailed):
     groups = defaultdict(list)
     materials = {}
-    for source, obj in meshes:
+    for source, obj, section in meshes:
         if len(obj.data.materials) != 1 or obj.data.materials[0] is None:
-            groups[(obj.name, "")].append(obj)
+            groups[(obj.name, "", False)].append(obj)
             continue
         role, material = style(obj.data.materials[0], source, obj.data, detailed, materials)
         obj.data.materials[0] = material
-        groups[(role, material.name)].append(obj)
+        # Dissolve near-coplanar faces on the exterior without collapsing thin panels.
+        planar = (not detailed and section in {"01", "02", "03", "07"}
+                  and role in {"body", "glazing"}
+                  and not source.name.startswith("Кольцо вентрешётки"))
+        groups[(role, material.name, planar)].append(obj)
 
     bpy.ops.object.select_all(action="DESELECT")
     exported = []
-    for (role, name), group in groups.items():
+    for (role, name, planar), group in groups.items():
         for obj in group:
             obj.select_set(True)
         obj = group[0]
@@ -86,7 +91,11 @@ def export(meshes, path, detailed):
         obj.name = f"{role} · {name}"
         if len(obj.data.polygons) > (2200 if detailed else 150):
             decimate = obj.modifiers.new("Viewport detail", "DECIMATE")
-            decimate.ratio = 0.49 if detailed else (0.060 if role == "body" else 0.30)
+            if planar:
+                decimate.decimate_type = "DISSOLVE"
+                decimate.angle_limit = radians(5)
+            else:
+                decimate.ratio = 0.49 if detailed else (0.060 if role == "body" else 0.30)
             bpy.ops.object.modifier_apply(modifier=decimate.name)
         obj.select_set(False)
         exported.append(obj)
