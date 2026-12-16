@@ -1,6 +1,7 @@
 """SIM owns the SimulationInput → SimulationResult port."""
 
 import json
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
@@ -34,6 +35,10 @@ def simulate_fixture(request: JsonObject) -> JsonObject:
 
 def simulate(request: JsonObject) -> JsonObject:
     """Compute a run, preserving the agreed fixture for the foundation demo."""
+    return _simulate(request)
+
+
+def _simulate(request: JsonObject, *, on_trip: Callable[[int, int], None] | None = None) -> JsonObject:
     if request == simulation_input():
         return simulate_fixture(request)
 
@@ -45,4 +50,4 @@ def simulate(request: JsonObject) -> JsonObject:
         validator.validate(request)
     except ValidationError as error:
         raise ValueError(f"Invalid SimulationInput at {error.json_path}: {error.message}") from error
-    return run(request)
+    return run(request, on_trip=on_trip)

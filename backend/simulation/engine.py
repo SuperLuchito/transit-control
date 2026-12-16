@@ -1,4 +1,5 @@
 from bisect import bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import chain
@@ -709,7 +710,7 @@ def _connected_terminus(roads: dict[str, JsonObject], end_node: str, next_start_
     return False
 
 
-def run(request: JsonObject) -> JsonObject:
+def run(request: JsonObject, *, on_trip: Callable[[int, int], None] | None = None) -> JsonObject:
     cartography, config = request["cartography"], request["config"]
     sim_revision = config["inputs"]["simulator"]
     if config["inputs"]["cartography"] != cartography["revision"] or sim_revision not in SUPPORTED_REVISIONS:
@@ -837,5 +838,7 @@ def run(request: JsonObject) -> JsonObject:
                     for start, end, _, event, params in actual_events
                 ],
             })
+            if on_trip is not None:
+                on_trip(len(ground_truth), len(packets))
     packets.sort(key=lambda packet: packet[0])
     return {"mode": "computed", "deliveries": [packet for _, packet in packets], "ground_truth": ground_truth}
