@@ -1,3 +1,4 @@
+import { demoBase } from "./demo.ts";
 import * as THREE from "three";
 
 export type BusFrontAxis = "auto" | "+X" | "-X" | "+Z" | "-Z";
@@ -17,8 +18,8 @@ export const DEFAULT_BUS_MODELS: BusModelPreset[] = [
   {
     id: DEFAULT_BUS_MODEL_ID,
     name: "НЕФАЗ-5299 · Сургут",
-    url: "/models/nefaz-5299-fleet.glb",
-    detailUrl: "/models/nefaz-5299-detail.glb",
+    url: demoBase + "/models/nefaz-5299-fleet.glb",
+    detailUrl: demoBase + "/models/nefaz-5299-detail.glb",
     description: "Бирюзовый городской НЕФАЗ с салоном, дверями и рабочей оптикой.",
     lengthM: 12.55,
     front: "-X",
@@ -33,7 +34,7 @@ export const DEFAULT_BUS_MODELS: BusModelPreset[] = [
   {
     id: "surgut-glb",
     name: "Сургут GLB (из проекта)",
-    url: "/models/surgut-bus.glb",
+    url: demoBase + "/models/surgut-bus.glb",
     description: "Низкопольный автобус из Сургута",
     front: "+X",
   },

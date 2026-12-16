@@ -1,5 +1,7 @@
 "use client";
 
+import { isDemo } from "@/lib/demo";
+
 import Link from "next/link";
 import { FileDown, Pencil, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -85,7 +87,7 @@ function NumberField({
 
 export function Simulator() {
   const {
-    draft, setDraft, run, simBundle, start, transport, setTransport, togglePlayback, duration,
+    draft, setDraft, run, simBundle, setDatasetId, start, transport, setTransport, togglePlayback, duration,
     cameraMode, selected, eventId, setEventId, playbackRate, setPlaybackRate, simLoading, simError, setSelected, setFocus, cancelRun,
   } = useSession();
   const { active: panel, open, close } = usePanels();
@@ -100,6 +102,7 @@ export function Simulator() {
   const [catalog, setCatalog] = useState<SimCatalog | null>(null);
   const [catalogError, setCatalogError] = useState("");
   useEffect(() => {
+    if (isDemo) return;
     const request = new AbortController();
     fetch("/api/sim/catalog", { signal: request.signal })
       .then(async (response) => {
@@ -189,7 +192,7 @@ export function Simulator() {
       <PanelRail ids={cameraMode === "3F"
         ? ["simulator", "scenario-events", "stops", "diagnostics", "legend"]
         : ["simulator", "playback", "stops", "diagnostics", "legend"]} playing={transport.playing} />
-      <MapPanel id="simulator" footer={<>
+      <MapPanel id="simulator" footer={isDemo ? null : <>
         {simError && <p className="error" role="alert">{simError}</p>}
         <button className="primary full" form="sim-run-form" type="submit" disabled={simLoading || !catalog || starts.length === 0}>
           {simLoading ? "Выполняется расчёт SIM…" : simBundle?.id === "local" ? "Пересчитать симуляцию" : "Запустить симуляцию"}
@@ -200,6 +203,17 @@ export function Simulator() {
         </div>}
       </>}>
         <form className="sim-panel" id="sim-run-form" onSubmit={launch}>
+          {isDemo ? <>
+            <p className="panel-intro">Два готовых прогона SIM v2. Выбери сценарий, меняй скорость и сравнивай движение с планом.</p>
+            <button type="button" className="primary full" disabled={simLoading}
+              onClick={() => setDatasetId("surgut-showcase")}>Сургут · 4 автобуса</button>
+            <p className="muted">Затор, сбой GPS и объезд. В мониторинге выбери событие под шкалой времени.</p>
+            <button type="button" className="secondary full" disabled={simLoading}
+              onClick={() => setDatasetId("surgut-100")}>100 автобусов · 200 рейсов</button>
+            <p className="muted">Посмотри, как меняется обстановка на карте в час пик. Для новых расчётов и импорта треков нужна локальная версия.</p>
+            {simLoading && <p role="status">Загрузка прогона…</p>}
+            {simError && <p className="error" role="alert">{simError}</p>}
+          </> : <>
           <p className="panel-intro">Настрой выпуск и сбои. После расчёта автобусы появятся на карте.</p>
           {catalogError && <p className="error" role="alert">{catalogError}</p>}
           {catalog ? <fieldset className="route-choices">
@@ -285,6 +299,7 @@ export function Simulator() {
             })}>
             <Plus size={16} /> Добавить событие
           </button>
+          </>}
           {active && (
             <div className="exports">
               <Link href="/monitoring" className="secondary full">Открыть мониторинг</Link>

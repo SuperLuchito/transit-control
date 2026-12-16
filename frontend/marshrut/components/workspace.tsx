@@ -1,5 +1,7 @@
 "use client";
 
+import { demoPage, isDemo } from "@/lib/demo";
+
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -52,7 +54,7 @@ const navigation = [
 const datasetOptions: readonly [SimDatasetId, string][] = [
   ["surgut-showcase", "Сургут · Обзор"],
   ["surgut-100", "100 автобусов"],
-  ["local", "Конструктор"],
+  ["local", isDemo ? "Сценарии" : "Конструктор"],
 ];
 
 const atmosphereOptions: readonly [AtmospherePreset, string, typeof Sun][] = [
@@ -115,7 +117,7 @@ export function Workspace({ children }: { children: ReactNode }) {
   );
 }
 function Shell({ children }: { children: ReactNode }) {
-  const page = usePathname();
+  const page = demoPage(usePathname());
   const { active: panel, close, open } = usePanels();
   const {
     cameraMode,
@@ -384,7 +386,9 @@ function Shell({ children }: { children: ReactNode }) {
               <span>За автобусом</span>
             </button>
           )}
-          {page === "/simulator" ? (
+          {isDemo ? (
+            <span className="glass capsule" title="Воспроизведение сохранённых прогонов SIM v2">Демо SIM</span>
+          ) : page === "/simulator" ? (
             <button
               type="button"
               className="glass capsule"
@@ -493,7 +497,7 @@ function Shell({ children }: { children: ReactNode }) {
           (showMonitoringDock ? " has-sim-dock" : "")
         }
       >
-        {simLoading && page !== "/simulator" && <p className="glass initial-run-error" role="status">SIM рассчитывает прогон…</p>}
+        {simLoading && page !== "/simulator" && <p className="glass initial-run-error" role="status">{isDemo ? "Загрузка прогона…" : "SIM рассчитывает прогон…"}</p>}
         {simError && !simBundle && !simLoading && <p className="glass initial-run-error" role="alert">{simError}</p>}
         {children}
         <StopPanel stops={stops} selected={selectedStop} onChoose={(stop) => chooseStop(stop, true)} />

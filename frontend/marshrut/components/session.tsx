@@ -1,5 +1,7 @@
 "use client";
 
+import { demoBase, isDemo, savedDemo } from "@/lib/demo";
+
 import {
   createContext,
   useCallback,
@@ -374,7 +376,7 @@ function useSessionState() {
   // Fetch Surgut 3D cartography once on mount
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/sim-data/surgut-cartography.json", { signal: controller.signal })
+    fetch(demoBase + "/sim-data/surgut-cartography.json", { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<SimCartography>;
@@ -434,12 +436,19 @@ function useSessionState() {
     }
     const controller = new AbortController();
     runningRequest.current = controller;
-    const job = resume ?? (saved ? null : { id: crypto.randomUUID(), body: JSON.stringify(input) });
+    const job = isDemo ? null : resume ?? (saved ? null : { id: crypto.randomUUID(), body: JSON.stringify(input) });
     pendingJob.current = job?.id ?? null;
     if (job) savePendingJob(job.body && job.body.length > 128_000 ? { id: job.id } : job);
     setSimLoading(true);
     setSimError("");
     try {
+      if (isDemo) {
+        const preset = input && "preset" in input ? String(input.preset) : undefined;
+        const result = await savedDemo(preset, saved?.key, controller.signal);
+        if (controller.signal.aborted) return false;
+        applySimBundle(hydrateRun(result), saved?.key === result.run_id ? saved : null);
+        return true;
+      }
       const result = job
         ? await startJob(job, controller.signal)
         : await getJson<SimRun>("/api/sim/run?key=" + saved!.key, { signal: controller.signal });
@@ -460,7 +469,7 @@ function useSessionState() {
 
   useEffect(() => {
     const startTimer = window.setTimeout(() => {
-      const pending = readPendingJob();
+      const pending = !isDemo && readPendingJob();
       if (pending) void requestRun(null, null, pending);
       else void requestRun({ preset: "surgut-showcase" }, readSnapshot());
     }, 0);
@@ -477,7 +486,7 @@ function useSessionState() {
     if (!qaKey) return;
     const controller = new AbortController();
     setQaError("");
-    getJson<SimTruth>(`/api/sim/qa?key=${qaKey}`, { signal: controller.signal })
+    getJson<SimTruth>(isDemo ? `${demoBase}/runs/${qaKey}/qa-ground-truth.json` : `/api/sim/qa?key=${qaKey}`, { signal: controller.signal })
       .then((value) => { if (!controller.signal.aborted) setQaResult(value); })
       .catch((error) => { if (!controller.signal.aborted) setQaError(error.message); });
     return () => controller.abort();

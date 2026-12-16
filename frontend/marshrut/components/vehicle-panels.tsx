@@ -1,5 +1,7 @@
 "use client";
 
+import { demoPage } from "@/lib/demo";
+
 import Link from "next/link";
 import { useRef, useState, type ChangeEvent } from "react";
 import {
@@ -57,7 +59,7 @@ export function VehiclePanel() {
     registerCustomBusModel,
   } = useSession();
   const { open, close } = usePanels();
-  const page = usePathname();
+  const page = demoPage(usePathname());
   const [modelScope, setModelScope] = useState<"vehicle" | "fleet">("vehicle");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [axis, setAxis] = useState<BusFrontAxis>("auto");
@@ -351,7 +353,7 @@ export function ScenarioEventsPanel() {
   const { run, draft, selected, cursor, eventId, setEventId, setTransport } =
     useSession();
   const { open } = usePanels();
-  const scenario = usePathname() === "/simulator" && run.scenario.events.length === 0 ? draft : run.scenario;
+  const scenario = demoPage(usePathname()) === "/simulator" && run.scenario.events.length === 0 ? draft : run.scenario;
   const events = scenario.events.filter(
     (event) => event.vehicle === 0 || eventVehicle(event) === selected || event.id === eventId,
   );

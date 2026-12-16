@@ -1,5 +1,7 @@
 "use client";
 
+import { demoPage } from "@/lib/demo";
+
 import {
   Activity,
   BusFront,
@@ -74,7 +76,7 @@ type PanelControls = {
 const PanelContext = createContext<PanelControls | null>(null);
 
 export function PanelProvider({ children }: { children: ReactNode }) {
-  const page = usePathname();
+  const page = demoPage(usePathname());
   const [state, setState] = useState<PanelState>({ page, active: defaultPanel(page) });
   const [preferences, setPreferences] = useState<PanelPreferences>({
     query: "",

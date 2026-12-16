@@ -1,5 +1,7 @@
 "use client";
 
+import { demoBase } from "@/lib/demo";
+
 import {
   LngLatBounds,
   Map as MapLibreMap,
@@ -418,7 +420,7 @@ export default function MapScene({
       return;
     }
 
-    setWorkerUrl("/maplibre-gl-worker.mjs");
+    setWorkerUrl(demoBase + "/maplibre-gl-worker.mjs");
     const initialPreset = latestRef.current.atmosphere;
     const initialMode3d = latestRef.current.mode3d;
     const threeLayer = new ThreeSurgutLayer();

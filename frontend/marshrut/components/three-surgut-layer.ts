@@ -4,6 +4,7 @@ import {
   type CustomRenderMethodInput,
   type Map as MapLibreMap,
 } from "maplibre-gl";
+import { demoBase } from "@/lib/demo";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { AtmospherePreset, SimCartography } from "@/lib/sim-types";
@@ -979,7 +980,7 @@ export class ThreeSurgutLayer implements CustomLayerInterface {
 
   private loadShelterAsset() {
     this.gltfLoader.load(
-      "/models/park-za-saymoy-shelter.glb",
+      demoBase + "/models/park-za-saymoy-shelter.glb",
       (gltf) => {
         if (this.disposed) return;
         const root = gltf.scene;
